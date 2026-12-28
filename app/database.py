@@ -23,20 +23,26 @@ engine = create_engine(settings.database_url, connect_args=connect_args)
 
 def init_db() -> None:
     """Runs once when the app starts (a lifespan dependency in main.py)."""
-    # TODO Milestone 1:
-    # 1. A SQLite file? Make its folder first. This line does it:
-    #    Path(settings.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
-    # 2. Make all the tables: SQLModel.metadata.create_all(engine)
-    # 3. Open a Session(engine). No Dish saved yet? Add Dish(**row) for each row in MENU, then commit
-    # 4. Log one INFO line, for example "Saved the menu: 8 dishes"
-    raise NotImplementedError("Milestone 1: write init_db()")
+    # 1. A SQLite file? Make its folder first.
+    if settings.database_url.startswith("sqlite"):
+        Path(settings.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+    
+    # 2. Make all the tables:
+    SQLModel.metadata.create_all(engine)
+
+    # 3. Open a Session(engine). No Dish saved yet?
+    with Session(engine) as session:
+        if not session.exec(select(Dish)).first():
+            for row in MENU:
+                session.add(Dish(**row))
+            session.commit()
+            log.info(f"Saved the menu: {len(MENU)} dishes")
 
 
 def get_session():
     """A dependency with yield: one session per request, always closed afterwards."""
-    # TODO Milestone 1: open a Session(engine) in a with block and yield it.
-    #      (Delete the raise line. A function with yield in it is a generator.)
-    raise NotImplementedError("Milestone 1: write get_session()")
+    with Session(engine) as session:
+        yield session
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
