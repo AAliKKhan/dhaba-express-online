@@ -8,6 +8,7 @@ dependencies = [
     "sqlmodel>=0.0.53",
     "pyjwt>=2.15.1",
     "pwdlib[argon2]>=0.4.2",
+    "httpx2>=2.18",
 ]
 
 [dependency-groups]

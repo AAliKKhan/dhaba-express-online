@@ -16,7 +16,8 @@ class Settings(BaseSettings):
 
     # Application settings
     app_name: str = "Dhaba Express Online"
-    database_url: str = "sqlite:///./db/dhaba.db"
+    # On Vercel the filesystem is read-only except /tmp, so use /tmp for the database.
+    database_url: str = "sqlite:////tmp/dhaba.db"
 
     # Milestone 1: added settings
     secret_key: str = Field(min_length=32)
