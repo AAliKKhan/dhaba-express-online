@@ -26,40 +26,84 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 
 
 def get_owned_order(order_id: Annotated[int, Path(ge=1)], user: CurrentUser, session: SessionDep) -> Order:
-    """A dependency: the order, if it is yours (staff may see all). Otherwise 404, never 403:
-    a stranger must not even learn that the order exists."""
-    # TODO Milestone 5: session.get(Order, order_id). None, or not yours and you are not staff?
-    #   raise OrderNotFound(). Otherwise return the order.
-    raise NotImplementedError("Milestone 5")
+    order = session.get(Order, order_id)
+    if not order or (user.role != "staff" and order.user_id != user.id):
+        raise OrderNotFound()
+    return order
 
 
 OwnedOrder = Annotated[Order, Depends(get_owned_order)]
 
 
-# TODO Milestone 5: POST /orders   status_code 201, body OrderCreate, returns OrderPublic
-#   1. Load all the dishes of the order in ONE query: select(Dish).where(col(Dish.id).in_(ids))
-#   2. Make Order(user_id=user.id, address=..., note=...)
-#   3. For each item: unknown dish? raise BadOrder(f"We do not sell dish {dish_id}")
-#                     not available? raise BadOrder(f"{dish.name} is sold out today")
-#      else order.items.append(OrderItem(...)). The PRICE comes from the dish in OUR database.
-#   4. order.total = the sum of line_total. add, commit, refresh
-#   5. return OrderPublic.model_validate(order)
+@router.post("", status_code=201)
+def create_order(data: OrderCreate, user: CurrentUser, session: SessionDep) -> OrderPublic:
+    dish_ids = [item.dish_id for item in data.items]
+    dishes = session.exec(select(Dish).where(col(Dish.id).in_(dish_ids))).all()
+    dish_map = {d.id: d for d in dishes}
+    
+    order = Order(user_id=user.id, address=data.address, note=data.note)
+    
+    total = 0
+    for item in data.items:
+        dish = dish_map.get(item.dish_id)
+        if not dish:
+            raise BadOrder(f"We do not sell dish {item.dish_id}")
+        if not dish.available:
+            raise BadOrder(f"{dish.name} is sold out today")
+        
+        line_total = dish.price * item.quantity
+        total += line_total
+        
+        OrderItem(
+            order=order,
+            dish_id=dish.id,
+            dish_name=dish.name,
+            quantity=item.quantity,
+            unit_price=dish.price,
+            line_total=line_total,
+        )
+        
+    order.total = total
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    return OrderPublic.model_validate(order)
 
 
-# TODO Milestone 5: GET /orders   returns list[OrderPublic], your orders only, newest first
-#   Query parameters: status: OrderStatus | None = None
-#                     limit: Annotated[int, Query(ge=1, le=50)] = 20
-#                     offset: Annotated[int, Query(ge=0)] = 0
+@router.get("")
+def list_orders(
+    user: CurrentUser,
+    session: SessionDep,
+    status: OrderStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[OrderPublic]:
+    query = select(Order).where(Order.user_id == user.id)
+    if status:
+        query = query.where(Order.status == status)
+    query = query.order_by(Order.created_at.desc()).limit(limit).offset(offset)
+    return session.exec(query).all()
 
 
-# TODO Milestone 5: GET /orders/{order_id}   one parameter: order: OwnedOrder. Returns OrderPublic
+@router.get("/{order_id}")
+def get_order(order: OwnedOrder) -> OrderPublic:
+    return OrderPublic.model_validate(order)
 
 
-# TODO Milestone 5: POST /orders/{order_id}/cancel   returns OrderPublic
-#   Change the status ONLY IF it is still "placed", in one command (the kitchen may take it now):
-#     result = session.execute(update(Order).where(Order.id == order.id, Order.status == "placed")
-#                                           .values(status="cancelled"))
-#   commit. result.rowcount is not 1? raise CannotCancel(). Else refresh(order) and return it.
+@router.post("/{order_id}/cancel")
+def cancel_order(order: OwnedOrder, session: SessionDep) -> OrderPublic:
+    result = session.execute(
+        update(Order)
+        .where(Order.id == order.id, Order.status == "placed")
+        .values(status="cancelled")
+    )
+    session.commit()
+    
+    if result.rowcount != 1:
+        raise CannotCancel()
+        
+    session.refresh(order)
+    return OrderPublic.model_validate(order)
 
 
 def current_status(order_id: int) -> StatusEvent:
