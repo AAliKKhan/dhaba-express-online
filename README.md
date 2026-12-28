@@ -25,6 +25,10 @@ A full-stack FastAPI application built to automate restaurant operations, featur
     - **API Docs**: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
     - **Web Interface**: [http://127.0.0.1:8000](http://127.0.0.1:8000)
 
+## Documentation
+
+Full project specification (architecture, API contract, order lifecycle, config, testing, deployment, branching): [SPECS.md](SPECS.md)
+
 ## Testing
 The project includes a comprehensive suite of 67 integration tests:
 ```bash
